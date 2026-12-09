@@ -11,7 +11,7 @@
     header { background:#0b1220; border-bottom:1px solid var(--line); padding:14px 20px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
     .brand { font-weight:700; font-size:1.1rem; display:flex; align-items:center; gap:8px; }
     .pill { font-size:.75rem; padding:3px 9px; border-radius:999px; background:#1e3a8a; color:#bfdbfe; }
-    .status-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:.8rem; }
+    .status-bar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:.8rem; }
     .dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:5px; }
     .dot.up { background:var(--ok); } .dot.down { background:var(--danger); }
     main { max-width:1100px; margin:20px auto; padding:0 16px 40px; }
@@ -22,6 +22,7 @@
     button { background:var(--primary); color:#fff; border:none; padding:9px 14px; border-radius:8px; cursor:pointer; font-weight:600; font-size:.88rem; }
     button.secondary { background:#334155; } button.danger { background:var(--danger); } button.ok { background:#16a34a; }
     button:hover { opacity:.92; }
+    a { color:#60a5fa; text-decoration:none; } a:hover { text-decoration:underline; }
     .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
     .tab { background:#1e293b; border:1px solid var(--line); }
     .tab.active { background:var(--primary); border-color:var(--primary); }
@@ -45,9 +46,11 @@
 <header>
   <div class="brand">🏢 MultaJá <span class="pill">APP ADMINISTRADOR • PORTA 3001</span></div>
   <div class="status-bar">
-    <span id="stIdentidade"><span class="dot"></span>Identidade (:8081)</span>
-    <span id="stNotif"><span class="dot"></span>Notificações (:8082)</span>
-    <button class="secondary" onclick="checkHealth()">Atualizar Status</button>
+    <span id="stGateway"><span class="dot"></span>Gateway (:8080)</span>
+    <span id="stIdentidade"><span class="dot"></span>Identidade</span>
+    <span id="stNotif"><span class="dot"></span>Notificações</span>
+    <a id="eurekaLink" target="_blank" rel="noreferrer">Eureka (:8761)</a>
+    <button class="secondary" onclick="checkHealth()">Atualizar</button>
     <button id="btnLogout" class="danger hidden" onclick="logout()">Sair</button>
   </div>
 </header>
@@ -58,7 +61,7 @@
   <!-- LOGIN ADMIN -->
   <section id="loginSection" class="card" style="max-width:440px;margin:40px auto;">
     <h2 style="margin-top:0;">Acesso Administrativo</h2>
-    <p class="small">Portal isolado exclusivo para síndicos e administradores (perfil <code>ADMIN</code>).</p>
+    <p class="small">Portal isolado exclusivo para administradores (perfil <code>ADMIN</code>), roteado pelo <strong>API Gateway (:8080)</strong>.</p>
     <label>E-mail</label>
     <input id="email" type="email" value="admin@multaja.com" />
     <label>Senha</label>
@@ -76,7 +79,7 @@
         <strong id="adminNome"></strong>
         <div class="small" id="adminEmail"></div>
       </div>
-      <div class="small">Microsserviços isolados • Comunicação via REST + JWT</div>
+      <div class="small">Porta única via Spring Cloud Gateway (:8080) • Eureka • OpenFeign + Circuit Breaker</div>
     </div>
 
     <div class="tabs">
@@ -107,7 +110,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Unidade / Proprietário</th><th>Infração</th><th>Reincidência / Valor</th><th>Status</th><th>Contestação</th><th>Ações</th></tr>
+            <tr><th>Unidade / Proprietário</th><th>Infração & Anexos</th><th>Reincidência / Valor</th><th>Status</th><th>Contestação</th><th>Ações</th></tr>
           </thead>
           <tbody id="tbodyNotif"></tbody>
         </table>
@@ -119,18 +122,18 @@
       <h3 style="margin-top:0;">Registrar Nova Ocorrência / Notificação</h3>
       <div class="grid">
         <div>
-          <label>Unidade Infratora (via identidade-unidades-api)</label>
+          <label>Unidade Infratora (descoberta via Gateway → Eureka)</label>
           <select id="novaUnidade"></select>
         </div>
         <div>
-          <label>Tipo de Infração (via notificacoes-api)</label>
+          <label>Tipo de Infração</label>
           <select id="novoTipo"></select>
         </div>
       </div>
       <label>Descrição Detalhada</label>
       <textarea id="novaDesc" rows="3" placeholder="Descreva o ocorrido..."></textarea>
-      <label>Anexos / Evidências (separe múltiplos nomes por vírgula)</label>
-      <input id="novosAnexos" placeholder="foto1.jpg, video_portaria.mp4" />
+      <label>Upload de Anexos / Evidências (múltiplos: JPG, PNG, MP4, PDF)</label>
+      <input id="novosArquivos" type="file" multiple accept=".jpg,.jpeg,.png,.mp4,.pdf" />
       <button onclick="criarNotificacao()">Salvar Notificação</button>
     </div>
 
@@ -161,8 +164,10 @@
 
 <script>
   const HOST = window.location.hostname || 'localhost';
-  const IDENTIDADE_API = `http://${HOST}:8081/api`;
-  const NOTIF_API = `http://${HOST}:8082/api`;
+  // Porta única centralizada pelo Spring Cloud Gateway!
+  const GATEWAY = `http://${HOST}:8080`;
+  const API = `${GATEWAY}/api`;
+  document.getElementById('eurekaLink').href = `http://${HOST}:8761`;
 
   let token = localStorage.getItem('multaja_admin_token');
   let usuario = JSON.parse(localStorage.getItem('multaja_admin_user') || 'null');
@@ -171,16 +176,37 @@
     const el = document.getElementById('msgBox');
     el.textContent = text;
     el.className = 'alert ' + (isErr ? 'err' : 'ok');
-    setTimeout(() => el.classList.add('hidden'), 6000);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function renderAnexos(anexos) {
+    if (!anexos || !anexos.length) return '';
+    return `<div class="small">📎 ${anexos.map(a => {
+      const isUpload = a.urlArquivo.startsWith('/api/anexos/arquivo/');
+      const label = a.urlArquivo.split('/').pop();
+      return isUpload
+        ? `<a href="${GATEWAY}${a.urlArquivo}" target="_blank" rel="noreferrer">${label}</a>`
+        : label;
+    }).join(' • ')}</div>`;
   }
 
   async function apiFetch(url, opts = {}) {
-    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    const headers = { ...(opts.headers || {}) };
+    if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
     if (token) headers['Authorization'] = 'Bearer ' + token;
     const res = await fetch(url, { ...opts, headers });
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.erro || `Erro HTTP ${res.status}`);
     return data;
+  }
+
+  async function uploadArquivos(inputId) {
+    const input = document.getElementById(inputId);
+    if (!input || !input.files || input.files.length === 0) return [];
+    const fd = new FormData();
+    for (const f of input.files) fd.append('files', f);
+    const enviados = await apiFetch(`${API}/anexos/upload`, { method: 'POST', body: fd });
+    return enviados.map(x => ({ urlArquivo: x.urlArquivo, tipoMime: x.tipoMime }));
   }
 
   async function checkHealth() {
@@ -193,13 +219,14 @@
         el.innerHTML = `<span class="dot down"></span>${label} (OFF)`;
       }
     };
-    check(`${IDENTIDADE_API}/health`, 'stIdentidade', 'Identidade (:8081)');
-    check(`${NOTIF_API}/health`, 'stNotif', 'Notificações (:8082)');
+    check(`${GATEWAY}/gateway/health`, 'stGateway', 'Gateway (:8080)');
+    check(`${GATEWAY}/identidade/health`, 'stIdentidade', 'Identidade');
+    check(`${GATEWAY}/notificacoes/health`, 'stNotif', 'Notificações');
   }
 
   async function login() {
     try {
-      const data = await apiFetch(`${IDENTIDADE_API}/auth/login`, {
+      const data = await apiFetch(`${API}/auth/login`, {
         method: 'POST',
         body: JSON.stringify({ email: document.getElementById('email').value, senha: document.getElementById('senha').value })
       });
@@ -250,7 +277,7 @@
 
   async function carregarUnidades() {
     try {
-      const unidades = await apiFetch(`${IDENTIDADE_API}/unidades`);
+      const unidades = await apiFetch(`${API}/unidades`);
       const opts = unidades.map(u => `<option value="${u.id}">${u.label} (${u.proprietarioNome})</option>`).join('');
       document.getElementById('filtroUnidade').innerHTML = '<option value="">Todas as unidades</option>' + opts;
       document.getElementById('novaUnidade').innerHTML = opts;
@@ -259,7 +286,7 @@
 
   async function carregarTipos() {
     try {
-      const tipos = await apiFetch(`${NOTIF_API}/admin/tipos-infracao`);
+      const tipos = await apiFetch(`${API}/admin/tipos-infracao`);
       document.getElementById('novoTipo').innerHTML = tipos.filter(t => t.ativo)
         .map(t => `<option value="${t.id}">${t.descricao} (Base R$ ${Number(t.valorBase).toFixed(2)})</option>`).join('');
       document.getElementById('tbodyTipos').innerHTML = tipos.map(t => `
@@ -275,7 +302,7 @@
 
   async function criarTipo() {
     try {
-      await apiFetch(`${NOTIF_API}/admin/tipos-infracao`, {
+      await apiFetch(`${API}/admin/tipos-infracao`, {
         method: 'POST',
         body: JSON.stringify({
           descricao: document.getElementById('tipoDesc').value,
@@ -292,7 +319,7 @@
 
   async function inativarTipo(id) {
     try {
-      await apiFetch(`${NOTIF_API}/admin/tipos-infracao/${id}`, { method: 'DELETE' });
+      await apiFetch(`${API}/admin/tipos-infracao/${id}`, { method: 'DELETE' });
       showMsg('Tipo atualizado/removido.');
       carregarTipos();
     } catch (e) { showMsg(e.message, true); }
@@ -305,13 +332,11 @@
       const qs = new URLSearchParams();
       if (u) qs.set('unidadeId', u);
       if (s) qs.set('status', s);
-      const list = await apiFetch(`${NOTIF_API}/admin/notificacoes?${qs.toString()}`);
+      const list = await apiFetch(`${API}/admin/notificacoes?${qs.toString()}`);
       document.getElementById('tbodyNotif').innerHTML = list.map(o => `
         <tr>
           <td><strong>${o.unidadeLabel}</strong><div class="small">${o.proprietarioNome}</div></td>
-          <td><strong>${o.tipoInfracaoDescricao}</strong><div class="small">${o.descricao}</div>
-              ${o.anexos.length ? `<div class="small">📎 ${o.anexos.map(a => a.urlArquivo).join(', ')}</div>` : ''}
-          </td>
+          <td><strong>${o.tipoInfracaoDescricao}</strong><div class="small">${o.descricao}</div>${renderAnexos(o.anexos)}</td>
           <td>${o.reincidenciaNumero}ª ocorr.<div class="small">${o.multaAplicada ? '💰 Multa R$ ' + Number(o.valorAplicado).toFixed(2) : 'Advertência (R$ 0,00)'}</div></td>
           <td><span class="badge ${o.status}">${o.status}</span></td>
           <td>${o.contestacao ? `<span class="badge ${o.contestacao.status}">${o.contestacao.status}</span>` : '<span class="small">Nenhuma</span>'}</td>
@@ -324,9 +349,8 @@
 
   async function criarNotificacao() {
     try {
-      const rawAnexos = document.getElementById('novosAnexos').value.trim();
-      const anexos = rawAnexos ? rawAnexos.split(',').map(x => ({ urlArquivo: x.trim(), tipoMime: 'application/octet-stream' })) : [];
-      const criada = await apiFetch(`${NOTIF_API}/admin/notificacoes`, {
+      const anexos = await uploadArquivos('novosArquivos');
+      const criada = await apiFetch(`${API}/admin/notificacoes`, {
         method: 'POST',
         body: JSON.stringify({
           unidadeId: document.getElementById('novaUnidade').value,
@@ -336,8 +360,8 @@
         })
       });
       document.getElementById('novaDesc').value = '';
-      document.getElementById('novosAnexos').value = '';
-      showMsg(`Notificação registrada (${criada.reincidenciaNumero}ª ocorrência — Valor: R$ ${Number(criada.valorAplicado).toFixed(2)})!`);
+      document.getElementById('novosArquivos').value = '';
+      showMsg(`Notificação registrada (${criada.reincidenciaNumero}ª ocorrência — Valor: R$ ${Number(criada.valorAplicado).toFixed(2)}) com ${anexos.length} anexo(s)!`);
       carregarNotificacoes();
     } catch (e) { showMsg(e.message, true); }
   }
@@ -345,7 +369,7 @@
   async function cancelarNotif(id) {
     if (!confirm('Cancelar esta notificação?')) return;
     try {
-      await apiFetch(`${NOTIF_API}/admin/notificacoes/${id}`, { method: 'DELETE' });
+      await apiFetch(`${API}/admin/notificacoes/${id}`, { method: 'DELETE' });
       showMsg('Notificação cancelada.');
       carregarNotificacoes();
     } catch (e) { showMsg(e.message, true); }
@@ -353,7 +377,7 @@
 
   async function carregarContestacoes() {
     try {
-      const list = await apiFetch(`${NOTIF_API}/admin/contestacoes`);
+      const list = await apiFetch(`${API}/admin/contestacoes`);
       const container = document.getElementById('listaContestacoes');
       container.innerHTML = list.map(c => `
         <div class="card" style="background:#0f172a;">
@@ -362,11 +386,13 @@
             <span class="badge ${c.status}">${c.status}</span>
           </div>
           <p style="margin:8px 0;"><strong>Defesa do Proprietário:</strong> ${c.justificativa}</p>
-          ${c.anexos.length ? `<div class="small">📎 Anexos: ${c.anexos.map(a => a.urlArquivo + ' (' + a.origem + ')').join(', ')}</div>` : ''}
+          ${renderAnexos(c.anexos)}
           <div class="small" style="margin-top:4px;">Prazo p/ análise: ${c.prazoAnalise}</div>
           ${c.status === 'AGUARDANDO_ANALISE' ? `
             <div style="margin-top:10px;">
               <textarea id="parecer-${c.id}" rows="2" placeholder="Parecer / justificativa (obrigatório ao rejeitar)"></textarea>
+              <label>Anexos opcionais do parecer (JPG, PNG, MP4, PDF)</label>
+              <input id="parecer-files-${c.id}" type="file" multiple accept=".jpg,.jpeg,.png,.mp4,.pdf" />
               <div class="actions">
                 <button class="ok" onclick="julgar('${c.id}', 'ACEITA')">Aceitar (Deferir e Anular)</button>
                 <button class="danger" onclick="julgar('${c.id}', 'REJEITADA')">Rejeitar (Indeferir)</button>
@@ -379,10 +405,11 @@
 
   async function julgar(id, decisao) {
     try {
+      const anexos = await uploadArquivos('parecer-files-' + id);
       const justificativa = document.getElementById('parecer-' + id).value;
-      await apiFetch(`${NOTIF_API}/admin/contestacoes/${id}/analisar`, {
+      await apiFetch(`${API}/admin/contestacoes/${id}/analisar`, {
         method: 'PATCH',
-        body: JSON.stringify({ decisao, justificativa })
+        body: JSON.stringify({ decisao, justificativa, anexos })
       });
       showMsg(`Contestação marcada como ${decisao}!`);
       carregarContestacoes();

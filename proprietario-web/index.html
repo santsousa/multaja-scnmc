@@ -19,6 +19,7 @@
     button.secondary { background:#065f46; color:var(--text); }
     button.danger { background:var(--danger); color:#fff; }
     button.warn { background:var(--warn); color:#111827; }
+    a { color:#6ee7b7; text-decoration:none; } a:hover { text-decoration:underline; }
     .actions { display:flex; gap:8px; flex-wrap:wrap; }
     .badge { padding:3px 8px; border-radius:6px; font-size:.75rem; font-weight:700; display:inline-block; }
     .PENDENTE { background:#78350f; color:#fde68a; }
@@ -46,7 +47,7 @@
   <!-- LOGIN PROPRIETÁRIO -->
   <section id="loginSection" class="card" style="max-width:460px;margin:40px auto;">
     <h2 style="margin-top:0;">Portal do Proprietário</h2>
-    <p class="small">Aplicação independente exclusiva para consulta das suas unidades e envio de contestações.</p>
+    <p class="small">Aplicação independente conectada pela porta única <strong>API Gateway (:8080)</strong>.</p>
     <label>E-mail</label>
     <input id="email" type="email" value="joao@multaja.com" />
     <label>Senha</label>
@@ -67,7 +68,7 @@
       </div>
       <div class="actions">
         <button class="warn" onclick="testarIsolamentoUnidade()">🔒 Testar Isolamento (Outra Unidade)</button>
-        <button class="warn" onclick="testarIsolamentoAdmin()">🔒 Testar Rota Admin</button>
+        <button class="warn" onclick="testarIsolamentoAdmin()">🔒 Testar Rota Admin (Gateway RBAC)</button>
       </div>
     </div>
 
@@ -88,8 +89,9 @@
 
 <script>
   const HOST = window.location.hostname || 'localhost';
-  const IDENTIDADE_API = `http://${HOST}:8081/api`;
-  const NOTIF_API = `http://${HOST}:8082/api`;
+  // Porta única centralizada pelo Spring Cloud Gateway!
+  const GATEWAY = `http://${HOST}:8080`;
+  const API = `${GATEWAY}/api`;
 
   let token = localStorage.getItem('multaja_prop_token');
   let usuario = JSON.parse(localStorage.getItem('multaja_prop_user') || 'null');
@@ -106,8 +108,20 @@
     document.getElementById('senha').value = s;
   }
 
+  function renderAnexos(anexos, titulo = '📎') {
+    if (!anexos || !anexos.length) return '';
+    return `<div class="small">${titulo} ${anexos.map(a => {
+      const isUpload = a.urlArquivo.startsWith('/api/anexos/arquivo/');
+      const label = a.urlArquivo.split('/').pop();
+      return isUpload
+        ? `<a href="${GATEWAY}${a.urlArquivo}" target="_blank" rel="noreferrer">${label}</a>`
+        : label;
+    }).join(' • ')}</div>`;
+  }
+
   async function apiFetch(url, opts = {}) {
-    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    const headers = { ...(opts.headers || {}) };
+    if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
     if (token) headers['Authorization'] = 'Bearer ' + token;
     const res = await fetch(url, { ...opts, headers });
     const data = res.status === 204 ? null : await res.json().catch(() => null);
@@ -115,9 +129,18 @@
     return data;
   }
 
+  async function uploadArquivos(inputId) {
+    const input = document.getElementById(inputId);
+    if (!input || !input.files || input.files.length === 0) return [];
+    const fd = new FormData();
+    for (const f of input.files) fd.append('files', f);
+    const enviados = await apiFetch(`${API}/anexos/upload`, { method: 'POST', body: fd });
+    return enviados.map(x => ({ urlArquivo: x.urlArquivo, tipoMime: x.tipoMime }));
+  }
+
   async function login() {
     try {
-      const data = await apiFetch(`${IDENTIDADE_API}/auth/login`, {
+      const data = await apiFetch(`${API}/auth/login`, {
         method: 'POST',
         body: JSON.stringify({ email: document.getElementById('email').value, senha: document.getElementById('senha').value })
       });
@@ -154,7 +177,7 @@
   async function carregarNotificacoes() {
     try {
       const st = document.getElementById('filtroStatus').value;
-      const url = st ? `${NOTIF_API}/proprietario/notificacoes?status=${st}` : `${NOTIF_API}/proprietario/notificacoes`;
+      const url = st ? `${API}/proprietario/notificacoes?status=${st}` : `${API}/proprietario/notificacoes`;
       const list = await apiFetch(url);
       document.getElementById('listaNotif').innerHTML = list.map(o => `
         <div class="box">
@@ -170,13 +193,14 @@
             ${o.reincidenciaNumero}ª ocorrência • ${o.multaAplicada ? 'Multa: R$ ' + Number(o.valorAplicado).toFixed(2) : 'Advertência (R$ 0,00)'}
             • Prazo p/ contestar: até ${o.prazoLimiteContestacao} (${o.diasRestantesContestacao} dia(s) rest.)
           </div>
-          ${o.anexos.length ? `<div class="small">📎 Provas do condomínio: ${o.anexos.map(a => a.urlArquivo).join(', ')}</div>` : ''}
+          ${renderAnexos(o.anexos, '📎 Provas do condomínio:')}
 
           ${o.podeContestar ? `
             <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
               <label>Enviar Contestação (Defesa)</label>
               <textarea id="def-${o.id}" rows="2" placeholder="Escreva sua justificativa..."></textarea>
-              <input id="anx-${o.id}" placeholder="Anexos opcionais (ex: recibo.pdf, foto.jpg)" />
+              <label>Anexos de Defesa (opcional — JPG, PNG, MP4, PDF)</label>
+              <input id="files-${o.id}" type="file" multiple accept=".jpg,.jpeg,.png,.mp4,.pdf" />
               <button onclick="contestar('${o.id}')">Enviar Contestação</button>
             </div>
           ` : ''}
@@ -184,6 +208,7 @@
           ${o.contestacao ? `
             <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
               <strong>Sua Defesa:</strong> ${o.contestacao.justificativa}
+              ${renderAnexos(o.contestacao.anexos, '📎 Anexos da contestação/parecer:')}
               ${o.contestacao.status === 'AGUARDANDO_ANALISE' ? `
                 <div style="margin-top:8px;">
                   <textarea id="edit-${o.contestacao.id}" rows="2">${o.contestacao.justificativa}</textarea>
@@ -206,20 +231,19 @@
 
   async function contestar(ocorrenciaId) {
     try {
-      const rawAnx = document.getElementById('anx-' + ocorrenciaId).value.trim();
-      const anexos = rawAnx ? rawAnx.split(',').map(x => ({ urlArquivo: x.trim(), tipoMime: 'application/pdf' })) : [];
-      await apiFetch(`${NOTIF_API}/proprietario/notificacoes/${ocorrenciaId}/contestar`, {
+      const anexos = await uploadArquivos('files-' + ocorrenciaId);
+      await apiFetch(`${API}/proprietario/notificacoes/${ocorrenciaId}/contestar`, {
         method: 'POST',
         body: JSON.stringify({ justificativa: document.getElementById('def-' + ocorrenciaId).value, anexos })
       });
-      showMsg('Contestação enviada com sucesso!');
+      showMsg(`Contestação enviada com ${anexos.length} anexo(s)!`);
       carregarNotificacoes();
     } catch (e) { showMsg(e.message, true); }
   }
 
   async function editarDefesa(contestacaoId) {
     try {
-      await apiFetch(`${NOTIF_API}/proprietario/contestacoes/${contestacaoId}`, {
+      await apiFetch(`${API}/proprietario/contestacoes/${contestacaoId}`, {
         method: 'PUT',
         body: JSON.stringify({ justificativa: document.getElementById('edit-' + contestacaoId).value })
       });
@@ -231,29 +255,28 @@
   async function excluirDefesa(contestacaoId) {
     if (!confirm('Excluir contestação? A notificação voltará para PENDENTE.')) return;
     try {
-      await apiFetch(`${NOTIF_API}/proprietario/contestacoes/${contestacaoId}`, { method: 'DELETE' });
+      await apiFetch(`${API}/proprietario/contestacoes/${contestacaoId}`, { method: 'DELETE' });
       showMsg('Contestação excluída. Notificação retornou para PENDENTE.');
       carregarNotificacoes();
     } catch (e) { showMsg(e.message, true); }
   }
 
   async function testarIsolamentoUnidade() {
-    // Se logado como João, tenta acessar ocorrência de Maria (e vice-versa)
     const idOutro = usuario.email.includes('joao')
       ? '10000000-0000-0000-0000-000000000003'
       : '10000000-0000-0000-0000-000000000001';
     try {
-      await apiFetch(`${NOTIF_API}/proprietario/notificacoes/${idOutro}`);
+      await apiFetch(`${API}/proprietario/notificacoes/${idOutro}`);
     } catch (e) {
-      showMsg('Isolamento validado com sucesso! Resposta da API: ' + e.message, false);
+      showMsg('Isolamento validado com sucesso! Resposta: ' + e.message, false);
     }
   }
 
   async function testarIsolamentoAdmin() {
     try {
-      await apiFetch(`${NOTIF_API}/admin/notificacoes`);
+      await apiFetch(`${API}/admin/notificacoes`);
     } catch (e) {
-      showMsg('RBAC validado com sucesso! Resposta da API: ' + e.message, false);
+      showMsg('Gateway RBAC validado com sucesso! Resposta: ' + e.message, false);
     }
   }
 

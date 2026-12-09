@@ -1,18 +1,17 @@
 {
   "info": {
-    "name": "MultaJá — SCNMC 3.0 (Microsserviços + Isolamento)",
+    "name": "MultaJá — SCNMC 3.0 (Spring Cloud Gateway + Eureka + Circuit Breaker + Upload)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "IDENTIDADE_URL", "value": "http://localhost:8081/api" },
-    { "key": "NOTIF_URL", "value": "http://localhost:8082/api" },
+    { "key": "GATEWAY_URL", "value": "http://localhost:8080/api" },
     { "key": "ADMIN_TOKEN", "value": "" },
     { "key": "JOAO_TOKEN", "value": "" },
     { "key": "MARIA_TOKEN", "value": "" }
   ],
   "item": [
     {
-      "name": "1. Auth (identidade-unidades-api :8081)",
+      "name": "1. Auth (via API Gateway :8080 → identidade-unidades-api)",
       "item": [
         {
           "name": "Login Admin (salva ADMIN_TOKEN)",
@@ -20,7 +19,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "url": "{{GATEWAY_URL}}/auth/login",
             "body": { "mode": "raw", "raw": "{\"email\":\"admin@multaja.com\",\"senha\":\"admin123\"}" }
           }
         },
@@ -30,7 +29,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "url": "{{GATEWAY_URL}}/auth/login",
             "body": { "mode": "raw", "raw": "{\"email\":\"joao@multaja.com\",\"senha\":\"123456\"}" }
           }
         },
@@ -40,7 +39,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "url": "{{GATEWAY_URL}}/auth/login",
             "body": { "mode": "raw", "raw": "{\"email\":\"maria@multaja.com\",\"senha\":\"123456\"}" }
           }
         },
@@ -49,21 +48,33 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "url": "{{GATEWAY_URL}}/auth/login",
             "body": { "mode": "raw", "raw": "{\"email\":\"admin@multaja.com\",\"senha\":\"errada\"}" }
           }
         }
       ]
     },
     {
-      "name": "2. Admin (notificacoes-api :8082)",
+      "name": "2. Admin & Upload Binário (via API Gateway :8080)",
       "item": [
         {
           "name": "Listar Unidades (Admin)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
-            "url": "{{IDENTIDADE_URL}}/unidades"
+            "url": "{{GATEWAY_URL}}/unidades"
+          }
+        },
+        {
+          "name": "Upload Binário de Anexos (multipart/form-data)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
+            "url": "{{GATEWAY_URL}}/anexos/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "files", "type": "file", "src": "" }]
+            }
           }
         },
         {
@@ -71,30 +82,22 @@
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
-            "url": "{{NOTIF_URL}}/admin/notificacoes"
+            "url": "{{GATEWAY_URL}}/admin/notificacoes"
           }
         },
         {
-          "name": "Registrar Nova Notificação (comunica com identidade-api)",
+          "name": "Registrar Nova Notificação (OpenFeign + Eureka + Circuit Breaker)",
           "request": {
             "method": "POST",
             "header": [
               { "key": "Content-Type", "value": "application/json" },
               { "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }
             ],
-            "url": "{{NOTIF_URL}}/admin/notificacoes",
+            "url": "{{GATEWAY_URL}}/admin/notificacoes",
             "body": {
               "mode": "raw",
-              "raw": "{\"unidadeId\":\"aaaa1111-1111-1111-1111-111111111101\",\"tipoInfracaoId\":\"90000000-0000-0000-0000-000000000001\",\"descricao\":\"Som alto após 22h no bloco A\",\"anexos\":[{\"urlArquivo\":\"evidencia-audio.mp4\",\"tipoMime\":\"video/mp4\"}]}"
+              "raw": "{\"unidadeId\":\"aaaa1111-1111-1111-1111-111111111101\",\"tipoInfracaoId\":\"90000000-0000-0000-0000-000000000001\",\"descricao\":\"Som alto após 22h no bloco A\"}"
             }
-          }
-        },
-        {
-          "name": "Listar Contestações (Admin)",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
-            "url": "{{NOTIF_URL}}/admin/contestacoes?status=AGUARDANDO_ANALISE"
           }
         },
         {
@@ -105,33 +108,21 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }
             ],
-            "url": "{{NOTIF_URL}}/admin/contestacoes/20000000-0000-0000-0000-000000000002/analisar",
+            "url": "{{GATEWAY_URL}}/admin/contestacoes/20000000-0000-0000-0000-000000000002/analisar",
             "body": { "mode": "raw", "raw": "{\"decisao\":\"REJEITADA\",\"justificativa\":\"Portaria registrou entrada de visitantes no apartamento no horário informado.\"}" }
           }
         }
       ]
     },
     {
-      "name": "3. Proprietário & Testes de Isolamento (401/403)",
+      "name": "3. Proprietário & Isolamento (Gateway RBAC + Titularidade)",
       "item": [
         {
           "name": "Listar Minhas Notificações (João)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }],
-            "url": "{{NOTIF_URL}}/proprietario/notificacoes"
-          }
-        },
-        {
-          "name": "Contestar Notificação Pendente (João)",
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }
-            ],
-            "url": "{{NOTIF_URL}}/proprietario/notificacoes/10000000-0000-0000-0000-000000000001/contestar",
-            "body": { "mode": "raw", "raw": "{\"justificativa\":\"O lixo não pertencia ao Ap 101; câmera do corredor comprova.\",\"anexos\":[{\"urlArquivo\":\"print-camera.png\",\"tipoMime\":\"image/png\"}]}" }
+            "url": "{{GATEWAY_URL}}/proprietario/notificacoes"
           }
         },
         {
@@ -139,22 +130,22 @@
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }],
-            "url": "{{NOTIF_URL}}/proprietario/notificacoes/10000000-0000-0000-0000-000000000003"
+            "url": "{{GATEWAY_URL}}/proprietario/notificacoes/10000000-0000-0000-0000-000000000003"
           }
         },
         {
-          "name": "ISOLAMENTO RBAC: João tentando acessar rota Admin (esperado 403)",
+          "name": "ISOLAMENTO GATEWAY RBAC: João tentando acessar rota Admin (esperado 403)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }],
-            "url": "{{NOTIF_URL}}/admin/notificacoes"
+            "url": "{{GATEWAY_URL}}/admin/notificacoes"
           }
         },
         {
           "name": "Integração Financeira — Multas Geradas (RNF03)",
           "request": {
             "method": "GET",
-            "url": "{{NOTIF_URL}}/integracao/multas"
+            "url": "{{GATEWAY_URL}}/integracao/multas"
           }
         }
       ]

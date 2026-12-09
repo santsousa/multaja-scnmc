@@ -1,5 +1,32 @@
 services:
   # =========================================================================
+  # INFRAESTRUTURA SPRING CLOUD: SERVICE DISCOVERY (EUREKA) + API GATEWAY
+  # =========================================================================
+  eureka-server:
+    build: ./eureka-server
+    container_name: multaja-eureka-server
+    restart: on-failure
+    ports:
+      - "8761:8761"
+    networks:
+      - multaja-net
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: multaja-api-gateway
+    restart: on-failure
+    ports:
+      - "8080:8080"
+    environment:
+      EUREKA_URI: http://eureka-server:8761/eureka
+      JWT_SECRET: ${JWT_SECRET:-MultaJaSCNMC30SecretKeyParaAssinaturaJWTSegura2026!}
+    depends_on:
+      eureka-server:
+        condition: service_started
+    networks:
+      - multaja-net
+
+  # =========================================================================
   # MICROSSERVIÇO 1: IDENTIDADE, AUTENTICAÇÃO (JWT) E UNIDADES
   # =========================================================================
   identidade-db:
@@ -31,14 +58,17 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-multaja123}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       JWT_SECRET: ${JWT_SECRET:-MultaJaSCNMC30SecretKeyParaAssinaturaJWTSegura2026!}
+      EUREKA_URI: http://eureka-server:8761/eureka
     depends_on:
       identidade-db:
         condition: service_healthy
+      eureka-server:
+        condition: service_started
     networks:
       - multaja-net
 
   # =========================================================================
-  # MICROSSERVIÇO 2: TIPOS DE INFRAÇÃO, NOTIFICAÇÕES, MULTAS E CONTESTAÇÕES
+  # MICROSSERVIÇO 2: TIPOS, NOTIFICAÇÕES, MULTAS, CONTESTAÇÕES E ANEXOS
   # =========================================================================
   notificacoes-db:
     image: postgres:16-alpine
@@ -69,11 +99,14 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-multaja123}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       JWT_SECRET: ${JWT_SECRET:-MultaJaSCNMC30SecretKeyParaAssinaturaJWTSegura2026!}
-      IDENTIDADE_API_URL: http://identidade-unidades-api:8080
+      EUREKA_URI: http://eureka-server:8761/eureka
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       notificacoes-db:
         condition: service_healthy
-      identidade-unidades-api:
+      eureka-server:
         condition: service_started
     networks:
       - multaja-net
@@ -109,3 +142,4 @@ networks:
 volumes:
   identidade_pgdata:
   notificacoes_pgdata:
+  uploads_data:

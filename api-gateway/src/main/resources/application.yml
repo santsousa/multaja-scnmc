@@ -1,0 +1,48 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        corsConfigurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+      routes:
+        - id: identidade-auth-unidades
+          uri: lb://identidade-unidades-api
+          predicates:
+            - Path=/api/auth/**,/api/unidades/**
+        - id: identidade-health
+          uri: lb://identidade-unidades-api
+          predicates:
+            - Path=/identidade/health
+          filters:
+            - SetPath=/api/health
+        - id: notificacoes-core
+          uri: lb://notificacoes-api
+          predicates:
+            - Path=/api/admin/**,/api/proprietario/**,/api/anexos/**,/api/integracao/**
+        - id: notificacoes-health
+          uri: lb://notificacoes-api
+          predicates:
+            - Path=/notificacoes/health
+          filters:
+            - SetPath=/api/health
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URI:http://eureka-server:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+jwt:
+  secret: ${JWT_SECRET:MultaJaSCNMC30SecretKeyParaAssinaturaJWTSegura2026!}
