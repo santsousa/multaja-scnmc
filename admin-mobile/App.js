@@ -18,8 +18,11 @@ export default function App() {
   const [tipos, setTipos] = useState([]);
   const [selUnidade, setSelUnidade] = useState(null);
   const [selTipo, setSelTipo] = useState(null);
+  const [dataHora, setDataHora] = useState(() => new Date().toISOString().slice(0, 16));
   const [descricao, setDescricao] = useState("");
   const [parecerMap, setParecerMap] = useState({});
+
+  const fmtData = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR") : "-");
 
   async function api(url, opts = {}) {
     const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -68,7 +71,12 @@ export default function App() {
     try {
       const criada = await api(`${NOTIF_API}/admin/notificacoes`, {
         method: "POST",
-        body: JSON.stringify({ unidadeId: selUnidade, tipoInfracaoId: selTipo, descricao }),
+        body: JSON.stringify({
+          unidadeId: selUnidade,
+          tipoInfracaoId: selTipo,
+          dataHora: dataHora ? (dataHora.length === 16 ? dataHora + ":00" : dataHora) : null,
+          descricao,
+        }),
       });
       setDescricao("");
       Alert.alert("Sucesso", `Registrada (${criada.reincidenciaNumero}ª ocorr. — R$ ${Number(criada.valorAplicado).toFixed(2)})`);
@@ -130,9 +138,14 @@ export default function App() {
         {aba === "NOTIF" && notificacoes.map((o) => (
           <View key={o.id} style={s.card}>
             <Text style={s.cardTitle}>{o.unidadeLabel} • {o.tipoInfracaoDescricao}</Text>
-            <Text style={s.muted}>{o.proprietarioNome} | Status: {o.status}</Text>
+            <Text style={s.muted}>{o.proprietarioNome} | Data: {fmtData(o.dataHora)} | Status: {o.status}</Text>
             <Text style={s.body}>{o.descricao}</Text>
             <Text style={s.muted}>{o.reincidenciaNumero}ª ocorrência • Valor: R$ {Number(o.valorAplicado).toFixed(2)}</Text>
+            {o.contestacao && (
+              <Text style={s.muted}>
+                Contestação ({o.contestacao.status} em {fmtData(o.contestacao.dataSubmissao)}): {o.contestacao.justificativa}
+              </Text>
+            )}
           </View>
         ))}
 
@@ -155,6 +168,8 @@ export default function App() {
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={s.muted}>Data/Hora da Ocorrência (AAAA-MM-DDTHH:MM):</Text>
+            <TextInput style={s.input} value={dataHora} onChangeText={setDataHora} placeholder="2026-12-09T18:00" placeholderTextColor="#94a3b8" />
             <TextInput style={s.input} value={descricao} onChangeText={setDescricao} placeholder="Descrição da ocorrência..." placeholderTextColor="#94a3b8" multiline />
             <TouchableOpacity style={s.btn} onPress={criarNotificacao}><Text style={s.btnTxt}>Registrar Notificação</Text></TouchableOpacity>
           </View>

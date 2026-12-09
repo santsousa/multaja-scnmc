@@ -13,6 +13,7 @@ export default function App() {
   const [senha, setSenha] = useState("123456");
   const [notificacoes, setNotificacoes] = useState([]);
   const [defesaMap, setDefesaMap] = useState({});
+  const fmtData = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR") : "-");
 
   async function api(url, opts = {}) {
     const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -126,7 +127,8 @@ export default function App() {
         {notificacoes.map((o) => (
           <View key={o.id} style={s.card}>
             <Text style={s.cardTitle}>{o.unidadeLabel} — {o.tipoInfracaoDescricao}</Text>
-            <Text style={s.muted}>Status: {o.status} • Prazo: até {o.prazoLimiteContestacao}</Text>
+            <Text style={s.muted}>Data: {fmtData(o.dataHora)} • Status: {o.status}</Text>
+            <Text style={s.muted}>Prazo p/ contestar: até {o.prazoLimiteContestacao}</Text>
             <Text style={s.body}>{o.descricao}</Text>
             <Text style={s.muted}>{o.reincidenciaNumero}ª ocorrência • Valor: R$ {Number(o.valorAplicado).toFixed(2)}</Text>
 

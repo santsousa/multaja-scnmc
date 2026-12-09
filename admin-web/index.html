@@ -40,6 +40,9 @@
     .table-wrap { overflow-x:auto; }
     .actions { display:flex; gap:6px; flex-wrap:wrap; }
     .small { font-size:.8rem; color:var(--muted); }
+    .modal-bg { position:fixed; inset:0; background:rgba(2,6,23,.78); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
+    .modal { background:var(--card); border:1px solid var(--line); border-radius:14px; max-width:680px; width:100%; max-height:90vh; overflow-y:auto; padding:20px; }
+    .detail-box { background:#0f172a; border:1px solid var(--line); border-radius:10px; padding:12px; margin-top:10px; }
   </style>
 </head>
 <body>
@@ -110,7 +113,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Unidade / Proprietário</th><th>Infração & Anexos</th><th>Reincidência / Valor</th><th>Status</th><th>Contestação</th><th>Ações</th></tr>
+            <tr><th>Unidade / Proprietário</th><th>Infração & Anexos</th><th>Data da Ocorrência</th><th>Reincidência / Valor</th><th>Status</th><th>Contestação</th><th>Ações</th></tr>
           </thead>
           <tbody id="tbodyNotif"></tbody>
         </table>
@@ -128,6 +131,10 @@
         <div>
           <label>Tipo de Infração</label>
           <select id="novoTipo"></select>
+        </div>
+        <div>
+          <label>Data e Hora da Ocorrência (RF-A02)</label>
+          <input id="novaDataHora" type="datetime-local" />
         </div>
       </div>
       <label>Descrição Detalhada</label>
@@ -160,6 +167,17 @@
       </div>
     </div>
   </section>
+
+  <!-- MODAL DETALHES DA NOTIFICAÇÃO (RF-A04) -->
+  <div id="modalDetalhes" class="modal-bg hidden" onclick="if(event.target.id==='modalDetalhes') fecharDetalhes()">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <h3 style="margin:0;">Detalhes da Notificação</h3>
+        <button class="secondary" onclick="fecharDetalhes()">Fechar</button>
+      </div>
+      <div id="modalDetalhesBody" style="margin-top:12px;"></div>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -171,6 +189,20 @@
 
   let token = localStorage.getItem('multaja_admin_token');
   let usuario = JSON.parse(localStorage.getItem('multaja_admin_user') || 'null');
+
+  function fmtData(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function preencherDataAtual() {
+    const el = document.getElementById('novaDataHora');
+    if (!el) return;
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    el.value = now.toISOString().slice(0, 16);
+  }
 
   function showMsg(text, isErr = false) {
     const el = document.getElementById('msgBox');
@@ -337,30 +369,72 @@
         <tr>
           <td><strong>${o.unidadeLabel}</strong><div class="small">${o.proprietarioNome}</div></td>
           <td><strong>${o.tipoInfracaoDescricao}</strong><div class="small">${o.descricao}</div>${renderAnexos(o.anexos)}</td>
+          <td class="small">${fmtData(o.dataHora)}</td>
           <td>${o.reincidenciaNumero}ª ocorr.<div class="small">${o.multaAplicada ? '💰 Multa R$ ' + Number(o.valorAplicado).toFixed(2) : 'Advertência (R$ 0,00)'}</div></td>
           <td><span class="badge ${o.status}">${o.status}</span></td>
           <td>${o.contestacao ? `<span class="badge ${o.contestacao.status}">${o.contestacao.status}</span>` : '<span class="small">Nenhuma</span>'}</td>
           <td class="actions">
+            <button class="secondary" onclick="abrirDetalhes('${o.id}')">Detalhes</button>
             ${o.status === 'PENDENTE' ? `<button class="danger" onclick="cancelarNotif('${o.id}')">Cancelar</button>` : ''}
           </td>
-        </tr>`).join('') || '<tr><td colspan="6" class="small">Nenhuma notificação encontrada.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="7" class="small">Nenhuma notificação encontrada.</td></tr>';
     } catch (e) { showMsg(e.message, true); }
+  }
+
+  async function abrirDetalhes(id) {
+    try {
+      const o = await apiFetch(`${API}/admin/notificacoes/${id}`);
+      const c = o.contestacao;
+      document.getElementById('modalDetalhesBody').innerHTML = `
+        <div class="detail-box">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <strong>${o.unidadeLabel} (${o.proprietarioNome})</strong>
+            <span class="badge ${o.status}">${o.status}</span>
+          </div>
+          <p style="margin:8px 0 4px;"><strong>Infração:</strong> ${o.tipoInfracaoDescricao}</p>
+          <p style="margin:4px 0;"><strong>Data da Ocorrência:</strong> ${fmtData(o.dataHora)} • <strong>Registrada em:</strong> ${fmtData(o.criadoEm)}</p>
+          <p style="margin:4px 0;"><strong>Emissor:</strong> ${o.adminEmissorNome} • <strong>Reincidência:</strong> ${o.reincidenciaNumero}ª ocorr. (${o.multaAplicada ? 'Multa R$ ' + Number(o.valorAplicado).toFixed(2) : 'Advertência R$ 0,00'})</p>
+          <p style="margin:8px 0 4px;"><strong>Descrição:</strong> ${o.descricao}</p>
+          ${renderAnexos(o.anexos)}
+        </div>
+        <div class="detail-box">
+          <h4 style="margin:0 0 8px;">Contestação Associada (RF-A04)</h4>
+          ${c ? `
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <span class="small"><strong>Enviada em:</strong> ${fmtData(c.dataSubmissao)}</span>
+              <span class="badge ${c.status}">${c.status}</span>
+            </div>
+            <p style="margin:6px 0;"><strong>Texto enviado pelo proprietário:</strong> ${c.justificativa}</p>
+            ${renderAnexos(c.anexos)}
+            ${c.parecerAdmin ? `<p style="margin:8px 0 0;" class="small"><strong>Parecer (${c.adminAnalistaNome || 'Admin'} em ${fmtData(c.dataAnalise)}):</strong> ${c.parecerAdmin}</p>` : ''}
+          ` : '<p class="small" style="margin:0;">Nenhuma contestação enviada para esta notificação.</p>'}
+        </div>
+      `;
+      document.getElementById('modalDetalhes').classList.remove('hidden');
+    } catch (e) { showMsg(e.message, true); }
+  }
+
+  function fecharDetalhes() {
+    document.getElementById('modalDetalhes').classList.add('hidden');
   }
 
   async function criarNotificacao() {
     try {
       const anexos = await uploadArquivos('novosArquivos');
+      const rawData = document.getElementById('novaDataHora').value;
       const criada = await apiFetch(`${API}/admin/notificacoes`, {
         method: 'POST',
         body: JSON.stringify({
           unidadeId: document.getElementById('novaUnidade').value,
           tipoInfracaoId: document.getElementById('novoTipo').value,
+          dataHora: rawData ? (rawData.length === 16 ? rawData + ':00' : rawData) : null,
           descricao: document.getElementById('novaDesc').value,
           anexos
         })
       });
       document.getElementById('novaDesc').value = '';
       document.getElementById('novosArquivos').value = '';
+      preencherDataAtual();
       showMsg(`Notificação registrada (${criada.reincidenciaNumero}ª ocorrência — Valor: R$ ${Number(criada.valorAplicado).toFixed(2)}) com ${anexos.length} anexo(s)!`);
       carregarNotificacoes();
     } catch (e) { showMsg(e.message, true); }
@@ -418,6 +492,7 @@
   }
 
   checkHealth();
+  preencherDataAtual();
   if (token && usuario?.perfil === 'ADMIN') entrarNoPainel();
 </script>
 </body>

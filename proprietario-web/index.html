@@ -96,6 +96,12 @@
   let token = localStorage.getItem('multaja_prop_token');
   let usuario = JSON.parse(localStorage.getItem('multaja_prop_user') || 'null');
 
+  function fmtData(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
   function showMsg(text, isErr = false) {
     const el = document.getElementById('msgBox');
     el.textContent = text;
@@ -190,7 +196,7 @@
           </div>
           <p style="margin:8px 0;">${o.descricao}</p>
           <div class="small">
-            ${o.reincidenciaNumero}ª ocorrência • ${o.multaAplicada ? 'Multa: R$ ' + Number(o.valorAplicado).toFixed(2) : 'Advertência (R$ 0,00)'}
+            📅 Data da ocorrência: <strong>${fmtData(o.dataHora)}</strong> • ${o.reincidenciaNumero}ª ocorrência • ${o.multaAplicada ? 'Multa: R$ ' + Number(o.valorAplicado).toFixed(2) : 'Advertência (R$ 0,00)'}
             • Prazo p/ contestar: até ${o.prazoLimiteContestacao} (${o.diasRestantesContestacao} dia(s) rest.)
           </div>
           ${renderAnexos(o.anexos, '📎 Provas do condomínio:')}
@@ -207,6 +213,7 @@
 
           ${o.contestacao ? `
             <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
+              <div class="small" style="margin-bottom:4px;">Contestação enviada em ${fmtData(o.contestacao.dataSubmissao)}</div>
               <strong>Sua Defesa:</strong> ${o.contestacao.justificativa}
               ${renderAnexos(o.contestacao.anexos, '📎 Anexos da contestação/parecer:')}
               ${o.contestacao.status === 'AGUARDANDO_ANALISE' ? `
@@ -219,7 +226,7 @@
                 </div>
               ` : `
                 <div style="margin-top:6px;">
-                  <strong>Resultado (${o.contestacao.status}):</strong> ${o.contestacao.parecerAdmin || '-'}
+                  <strong>Resultado (${o.contestacao.status} em ${fmtData(o.contestacao.dataAnalise)}):</strong> ${o.contestacao.parecerAdmin || '-'}
                 </div>
               `}
             </div>
