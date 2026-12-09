@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "MultaJa Admin",
+    "slug": "multaja-admin-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "br.edu.ufpi.multaja.admin"
+    }
+  }
+}

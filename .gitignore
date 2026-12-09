@@ -1,0 +1,21 @@
+# Ambiente / Segredos locais (use .env.example como referência)
+.env
+
+# Java / Maven
+**/target/
+*.class
+*.jar
+*.war
+
+# Node / Expo Mobile
+**/node_modules/
+**/.expo/
+**/dist/
+npm-debug.log*
+
+# IDEs / Sistema
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

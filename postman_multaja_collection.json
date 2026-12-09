@@ -1,0 +1,163 @@
+{
+  "info": {
+    "name": "MultaJá — SCNMC 3.0 (Microsserviços + Isolamento)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "IDENTIDADE_URL", "value": "http://localhost:8081/api" },
+    { "key": "NOTIF_URL", "value": "http://localhost:8082/api" },
+    { "key": "ADMIN_TOKEN", "value": "" },
+    { "key": "JOAO_TOKEN", "value": "" },
+    { "key": "MARIA_TOKEN", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth (identidade-unidades-api :8081)",
+      "item": [
+        {
+          "name": "Login Admin (salva ADMIN_TOKEN)",
+          "event": [{ "listen": "test", "script": { "exec": ["const r = pm.response.json(); pm.collectionVariables.set('ADMIN_TOKEN', r.token);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\":\"admin@multaja.com\",\"senha\":\"admin123\"}" }
+          }
+        },
+        {
+          "name": "Login Proprietário João (salva JOAO_TOKEN)",
+          "event": [{ "listen": "test", "script": { "exec": ["const r = pm.response.json(); pm.collectionVariables.set('JOAO_TOKEN', r.token);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\":\"joao@multaja.com\",\"senha\":\"123456\"}" }
+          }
+        },
+        {
+          "name": "Login Proprietário Maria (salva MARIA_TOKEN)",
+          "event": [{ "listen": "test", "script": { "exec": ["const r = pm.response.json(); pm.collectionVariables.set('MARIA_TOKEN', r.token);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\":\"maria@multaja.com\",\"senha\":\"123456\"}" }
+          }
+        },
+        {
+          "name": "Login Inválido (esperado 401)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{IDENTIDADE_URL}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\":\"admin@multaja.com\",\"senha\":\"errada\"}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Admin (notificacoes-api :8082)",
+      "item": [
+        {
+          "name": "Listar Unidades (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
+            "url": "{{IDENTIDADE_URL}}/unidades"
+          }
+        },
+        {
+          "name": "Listar Notificações (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
+            "url": "{{NOTIF_URL}}/admin/notificacoes"
+          }
+        },
+        {
+          "name": "Registrar Nova Notificação (comunica com identidade-api)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }
+            ],
+            "url": "{{NOTIF_URL}}/admin/notificacoes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"unidadeId\":\"aaaa1111-1111-1111-1111-111111111101\",\"tipoInfracaoId\":\"90000000-0000-0000-0000-000000000001\",\"descricao\":\"Som alto após 22h no bloco A\",\"anexos\":[{\"urlArquivo\":\"evidencia-audio.mp4\",\"tipoMime\":\"video/mp4\"}]}"
+            }
+          }
+        },
+        {
+          "name": "Listar Contestações (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }],
+            "url": "{{NOTIF_URL}}/admin/contestacoes?status=AGUARDANDO_ANALISE"
+          }
+        },
+        {
+          "name": "Julgar Contestação do Seed (Rejeitar com justificativa)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }
+            ],
+            "url": "{{NOTIF_URL}}/admin/contestacoes/20000000-0000-0000-0000-000000000002/analisar",
+            "body": { "mode": "raw", "raw": "{\"decisao\":\"REJEITADA\",\"justificativa\":\"Portaria registrou entrada de visitantes no apartamento no horário informado.\"}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Proprietário & Testes de Isolamento (401/403)",
+      "item": [
+        {
+          "name": "Listar Minhas Notificações (João)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }],
+            "url": "{{NOTIF_URL}}/proprietario/notificacoes"
+          }
+        },
+        {
+          "name": "Contestar Notificação Pendente (João)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }
+            ],
+            "url": "{{NOTIF_URL}}/proprietario/notificacoes/10000000-0000-0000-0000-000000000001/contestar",
+            "body": { "mode": "raw", "raw": "{\"justificativa\":\"O lixo não pertencia ao Ap 101; câmera do corredor comprova.\",\"anexos\":[{\"urlArquivo\":\"print-camera.png\",\"tipoMime\":\"image/png\"}]}" }
+          }
+        },
+        {
+          "name": "ISOLAMENTO: João tentando ver notificação da Maria (esperado 403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }],
+            "url": "{{NOTIF_URL}}/proprietario/notificacoes/10000000-0000-0000-0000-000000000003"
+          }
+        },
+        {
+          "name": "ISOLAMENTO RBAC: João tentando acessar rota Admin (esperado 403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{JOAO_TOKEN}}" }],
+            "url": "{{NOTIF_URL}}/admin/notificacoes"
+          }
+        },
+        {
+          "name": "Integração Financeira — Multas Geradas (RNF03)",
+          "request": {
+            "method": "GET",
+            "url": "{{NOTIF_URL}}/integracao/multas"
+          }
+        }
+      ]
+    }
+  ]
+}

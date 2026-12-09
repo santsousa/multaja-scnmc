@@ -1,0 +1,111 @@
+services:
+  # =========================================================================
+  # MICROSSERVIÇO 1: IDENTIDADE, AUTENTICAÇÃO (JWT) E UNIDADES
+  # =========================================================================
+  identidade-db:
+    image: postgres:16-alpine
+    container_name: multaja-identidade-db
+    environment:
+      POSTGRES_DB: identidadedb
+      POSTGRES_USER: ${POSTGRES_USER:-multaja}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-multaja123}
+    volumes:
+      - identidade_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-multaja} -d identidadedb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - multaja-net
+
+  identidade-unidades-api:
+    build: ./identidade-unidades-api
+    container_name: multaja-identidade-api
+    restart: on-failure
+    ports:
+      - "8081:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://identidade-db:5432/identidadedb
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-multaja}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-multaja123}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      JWT_SECRET: ${JWT_SECRET:-MultaJaSCNMC30SecretKeyParaAssinaturaJWTSegura2026!}
+    depends_on:
+      identidade-db:
+        condition: service_healthy
+    networks:
+      - multaja-net
+
+  # =========================================================================
+  # MICROSSERVIÇO 2: TIPOS DE INFRAÇÃO, NOTIFICAÇÕES, MULTAS E CONTESTAÇÕES
+  # =========================================================================
+  notificacoes-db:
+    image: postgres:16-alpine
+    container_name: multaja-notificacoes-db
+    environment:
+      POSTGRES_DB: notificacoesdb
+      POSTGRES_USER: ${POSTGRES_USER:-multaja}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-multaja123}
+    volumes:
+      - notificacoes_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-multaja} -d notificacoesdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - multaja-net
+
+  notificacoes-api:
+    build: ./notificacoes-api
+    container_name: multaja-notificacoes-api
+    restart: on-failure
+    ports:
+      - "8082:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notificacoes-db:5432/notificacoesdb
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-multaja}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-multaja123}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      JWT_SECRET: ${JWT_SECRET:-MultaJaSCNMC30SecretKeyParaAssinaturaJWTSegura2026!}
+      IDENTIDADE_API_URL: http://identidade-unidades-api:8080
+    depends_on:
+      notificacoes-db:
+        condition: service_healthy
+      identidade-unidades-api:
+        condition: service_started
+    networks:
+      - multaja-net
+
+  # =========================================================================
+  # FRONTEND WEB 1: PORTAL INDEPENDENTE DO ADMINISTRADOR (Porta 3001)
+  # =========================================================================
+  admin-web:
+    build: ./admin-web
+    container_name: multaja-admin-web
+    restart: on-failure
+    ports:
+      - "3001:80"
+    networks:
+      - multaja-net
+
+  # =========================================================================
+  # FRONTEND WEB 2: PORTAL INDEPENDENTE DO PROPRIETÁRIO (Porta 3002)
+  # =========================================================================
+  proprietario-web:
+    build: ./proprietario-web
+    container_name: multaja-proprietario-web
+    restart: on-failure
+    ports:
+      - "3002:80"
+    networks:
+      - multaja-net
+
+networks:
+  multaja-net:
+    driver: bridge
+
+volumes:
+  identidade_pgdata:
+  notificacoes_pgdata:
