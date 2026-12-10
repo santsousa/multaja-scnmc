@@ -4,31 +4,9 @@ Protótipo completo do **Sistema de Controle de Notificações e Multas de Condo
 
 ---
 
-## 🏗️ Arquitetura e Isolamento (8 Containers Docker)
+## 🏗️ Arquitetura Docker e Comunicação (8 Containers)
 
-Ao executar `docker compose up --build -d`, são criados **8 containers isolados** na rede virtual privada `multaja-net`:
-
-```text
-  [ Admin Web (:3001) ]     [ Proprietário Web (:3002) ]
-  [ Admin Mobile (Expo) ]   [ Proprietário Mobile (Expo) ]
-              └──────────────┬──────────────┘
-                             ▼ (Porta Única :8080)
-                  ┌────────────────────┐      ┌─────────────────────┐
-                  │    api-gateway     │◄────►│    eureka-server    │
-                  │ (JWT + RBAC + CORS)│      │ (Service Discovery) │
-                  └────┬──────────┬────┘      └─────────────────────┘
-          lb://        │          │        lb://
-                       ▼          ▼
-   ┌───────────────────────┐   OpenFeign +    ┌──────────────────────┐
-   │ identidade-unidades   │◄──CircuitBreaker─│   notificacoes-api   │
-   │        -api           │  (Resilience4j)  │ (Multas + Upload)    │
-   └───────────┬───────────┘                  └──────────┬───────────┘
-               ▼                                         ▼
-   ┌───────────────────────┐                  ┌──────────────────────┐
-   │    identidade-db      │                  │   notificacoes-db    │
-   │    (PostgreSQL 16)    │                  │   + volume uploads   │
-   └───────────────────────┘                  └──────────────────────┘
-```
+![Arquitetura Docker e Comunicação — MultaJá (SCNMC 3.0)](docs/arquitetura-docker-multaja.jpg)
 
 ### Pilares Arquiteturais Implementados
 1. **API Gateway (`:8080` — Spring Cloud Gateway):** porta única de entrada para Web, Mobile e Postman, com validação central de **JWT**, **RBAC na borda** (`/api/admin/**` vs `/api/proprietario/**`) e cabeçalho de rastreabilidade `X-Gateway-Handled`.
@@ -36,6 +14,98 @@ Ao executar `docker compose up --build -d`, são criados **8 containers isolados
 3. **Resiliência (`OpenFeign` + `Resilience4j` Circuit Breaker):** `notificacoes-api` consulta `identidade-unidades-api` via `@FeignClient` protegido por `@CircuitBreaker` com fallback gracioso (`503 Service Unavailable`).
 4. **Upload Binário Real de Anexos:** suporte a múltiplos arquivos (`JPG`, `PNG`, `MP4`, `PDF`) persistidos no volume Docker `uploads_data:/app/uploads` (`POST /api/anexos/upload` e `GET /api/anexos/arquivo/{nome}`).
 5. **Banco exclusivo por microsserviço (*Database-per-Service*)** e **aplicativos independentes** (Admin e Proprietário em containers Web e projetos Mobile separados).
+
+---
+
+## 📁 Estrutura Completa do Projeto
+
+```text
+multaja-scnmc/
+├── docker-compose.yml              # Orquestração dos 8 containers, rede multaja-net e volumes
+├── .env.example                    # Modelo de variáveis de ambiente (PostgreSQL e JWT_SECRET)
+├── .gitignore                      # Ignora .env, target/, node_modules/ e arquivos locais
+├── postman_multaja_collection.json # Coleção Postman pronta (via API Gateway :8080)
+├── docs/
+│   └── arquitetura-docker-multaja.jpg # Diagrama visual da arquitetura e comunicação
+│
+├── eureka-server/                  # [Spring Cloud] Service Discovery (porta 8761)
+│   ├── Dockerfile                  # Build multi-stage Maven + Temurin JRE 17 Alpine
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/.../EurekaServerApplication.java
+│       └── resources/application.properties
+│
+├── api-gateway/                    # [Spring Cloud] Porta única de entrada (porta 8080)
+│   ├── Dockerfile
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/.../gateway/
+│       │   ├── ApiGatewayApplication.java # Health check do Gateway
+│       │   └── JwtGatewayFilter.java      # Filtro global: valida JWT e RBAC na borda (401/403)
+│       └── resources/application.yml      # Rotas lb:// via Eureka e configuração de CORS
+│
+├── identidade-unidades-api/        # [Microsserviço 1] Auth JWT, Usuários, Unidades e Titularidades
+│   ├── Dockerfile
+│   ├── pom.xml
+│   └── src/main/java/br/edu/ufpi/multaja/identidade/
+│       ├── IdentidadeApplication.java
+│       ├── config/                 # CorsConfig e DataSeeder (seed de Admin, João, Maria e Unidades)
+│       ├── controller/             # AuthController (/api/auth/login) e UnidadeController (/api/unidades)
+│       ├── dto/                    # AuthDtos (records de entrada e saída)
+│       ├── exception/              # GlobalExceptionHandler (respostas JSON padronizadas)
+│       ├── model/                  # Entidades JPA: Usuario, Perfil, Unidade, Titularidade
+│       ├── repository/             # Interfaces Spring Data JPA (banco identidade-db)
+│       ├── security/               # JwtService (geração e validação de token HMAC-SHA256)
+│       └── service/                # AuthUnidadeService (regras de login BCrypt e titularidade)
+│
+├── notificacoes-api/               # [Microsserviço 2] Infrações, Ocorrências, Contestações e Anexos
+│   ├── Dockerfile
+│   ├── pom.xml
+│   └── src/main/java/br/edu/ufpi/multaja/notificacoes/
+│       ├── NotificacoesApplication.java   # @EnableFeignClients
+│       ├── client/                 # IdentidadeFeignClient (Eureka) + IdentidadeClient (Resilience4j Circuit Breaker)
+│       ├── config/                 # CorsConfig e DataSeeder (tipos de infração e ocorrências iniciais)
+│       ├── controller/             # AdminController, ProprietarioController, AnexoController (upload/download) e IntegracaoHealthController
+│       ├── dto/                    # NotificacaoDtos (contratos REST e validações Bean Validation)
+│       ├── exception/              # GlobalExceptionHandler
+│       ├── model/                  # Entidades JPA: TipoInfracao, Ocorrencia, Contestacao, Anexo e Enums de status
+│       ├── repository/             # Interfaces Spring Data JPA (banco notificacoes-db)
+│       ├── security/               # JwtAuthHelper (validação de token e isolamento por perfil/unidade)
+│       └── service/                # NotificacaoService (reincidência RF08, prazo 5 dias, julgamento e isolamento)
+│
+├── admin-web/                      # [Web 1] Portal independente do Administrador (Nginx — porta 3001)
+│   ├── Dockerfile
+│   └── index.html                  # Login Admin, CRUD de notificações com data/upload, detalhes com contestação, fila de análise e tipos
+│
+├── proprietario-web/               # [Web 2] Portal independente do Proprietário (Nginx — porta 3002)
+│   ├── Dockerfile
+│   └── index.html                  # Login Proprietário, histórico isolado, contestação com upload/edição/exclusão e botões de teste 403
+│
+├── admin-mobile/                   # [Mobile 1] App independente do Administrador (React Native / Expo)
+│   ├── App.js
+│   ├── app.json
+│   ├── package.json
+│   └── src/config.js               # Configura HOST_IP apontando para o API Gateway (:8080)
+│
+└── proprietario-mobile/            # [Mobile 2] App independente do Proprietário (React Native / Expo)
+    ├── App.js
+    ├── app.json
+    ├── package.json
+    └── src/config.js               # Configura HOST_IP apontando para o API Gateway (:8080)
+```
+
+### Resumo dos Containers e Portas
+
+| Container | Tecnologia | Porta Host → Interna | Responsabilidade |
+| :--- | :--- | :---: | :--- |
+| `multaja-eureka-server` | Spring Cloud Eureka | `8761 → 8761` | Service Discovery (registro e heartbeat dos serviços) |
+| `multaja-api-gateway` | Spring Cloud Gateway | `8080 → 8080` | Porta única, validação JWT/RBAC na borda e roteamento `lb://` |
+| `multaja-identidade-api` | Java 17 + Spring Boot 3 | `8081 → 8080` | Autenticação (`BCrypt` + `JWT`), usuários, unidades e titularidades |
+| `multaja-identidade-db` | PostgreSQL 16 | *Interna `:5432`* | Banco isolado do serviço de Identidade (`identidade_pgdata`) |
+| `multaja-notificacoes-api` | Java 17 + Spring Boot 3 | `8082 → 8080` | Infrações, notificações, reincidência, contestações, upload e OpenFeign/Circuit Breaker |
+| `multaja-notificacoes-db` | PostgreSQL 16 | *Interna `:5432`* | Banco isolado do serviço de Notificações (`notificacoes_pgdata`) |
+| `multaja-admin-web` | Nginx Alpine | `3001 → 80` | Interface Web responsiva exclusiva do Administrador |
+| `multaja-proprietario-web` | Nginx Alpine | `3002 → 80` | Interface Web responsiva exclusiva do Proprietário |
 
 ---
 
@@ -87,14 +157,14 @@ docker compose up --build -d
 2. **App Mobile do Administrador:**
    ```bash
    cd admin-mobile
-   npm.cmd install
-   npx.cmd expo start
+   npm install
+   npx expo start
    ```
 3. **App Mobile do Proprietário** (em outro terminal):
    ```bash
    cd proprietario-mobile
-   npm.cmd install
-   npx.cmd expo start
+   npm install
+   npx expo start
    ```
 
 ---
@@ -103,20 +173,22 @@ docker compose up --build -d
 
 1. **Service Discovery (Eureka):** abra http://localhost:8761 e mostre `API-GATEWAY`, `IDENTIDADE-UNIDADES-API` e `NOTIFICACOES-API` registrados com status `UP`.
 2. **Fluxo Completo + Upload Real de Anexos:**
-   * No **Admin (`:3001`)**, crie uma notificação para **Bloco A - Ap 101** anexando uma foto ou PDF real.
-   * No **Proprietário (`:3002` — João)**, clique no anexo para abri-lo e envie uma **Contestação** anexando um comprovante.
-   * No **Admin (`:3001`)**, julgue a contestação (Aceitar ou Rejeitar com justificativa).
+   * No **Admin (`:3001`)**, crie uma notificação escolhendo unidade, tipo, **data/hora da ocorrência** e anexando uma foto ou PDF real.
+   * Clique em **Detalhes** na tabela do Admin para visualizar todos os dados completos da ocorrência e a contestação associada (texto, data de envio, status e anexos).
+   * No **Proprietário (`:3002` — João)**, clique no anexo para abri-lo e envie uma **Contestação** dentro do prazo de 5 dias (com opção de editar/excluir enquanto `AGUARDANDO_ANALISE`).
+   * No **Admin (`:3001`)**, abra a **Fila de Contestações** e julgue (Aceitar ou Rejeitar com justificativa obrigatória).
 3. **Isolamento de Dados e Gateway RBAC (`403 Forbidden`):**
    * No **Proprietário (`:3002`)**, clique em **🔒 Testar Isolamento (Outra Unidade)** e **🔒 Testar Rota Admin (Gateway RBAC)**.
-4. **Isolamento de Falhas + Circuit Breaker (Resilience4j):**
-   ```bash
-   docker stop multaja-identidade-api
-   ```
-   * Tente criar uma nova notificação em `notificacoes-api`: o **Circuit Breaker (Resilience4j)** aciona o fallback automaticamente retornando **`503 Service Unavailable`** com mensagem clara, sem travar ou derrubar `notificacoes-api`!
+4. **Isolamento de Falhas + Circuit Breaker (Resilience4j) pela View:**
+   * Com o Admin logado em `http://localhost:3001` na aba `+ Nova Notificação`, derrube apenas o serviço de identidade:
+     ```bash
+     docker stop multaja-identidade-api
+     ```
+   * Clique em **Atualizar** no topo (Identidade fica **OFF**, Gateway e Notificações continuam **UP**) e clique em **Salvar Notificação**: o **Circuit Breaker (Resilience4j)** aciona o fallback automaticamente exibindo o erro **`503 Service Unavailable`** sem derrubar `notificacoes-api`.
    * Religie o serviço:
-   ```bash
-   docker start multaja-identidade-api
-   ```
+     ```bash
+     docker start multaja-identidade-api
+     ```
 5. **Resetar o ambiente (apagar bancos e uploads):**
    ```bash
    docker compose down -v --remove-orphans
